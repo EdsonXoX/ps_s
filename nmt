@@ -1,0 +1,123 @@
+local LEVELS_TO_REMOVE = 500000
+local MULTI            = 1
+local MIN_HELP_LEVEL   = 30e6
+local COIN_NAME        = "1 Small Coin"
+local REJOIN_DELAY     = 3
+local TARGET_PET_ID    = nil
+
+local Players     = game:GetService("Players")
+local VirtualUser = game:GetService("VirtualUser")
+
+task.spawn(function()
+    repeat task.wait(0.5) until Players.LocalPlayer
+    local LocalPlayer = Players.LocalPlayer
+
+    LocalPlayer.Idled:Connect(function()
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton2(Vector2.new())
+    end)
+
+    repeat
+        task.wait(0.5)
+    until workspace:FindFirstChild("__REMOTES")
+        and workspace:FindFirstChild("__THINGS")
+        and workspace.__REMOTES:FindFirstChild("Core")
+        and workspace.__REMOTES.Core:FindFirstChild("Get Stats")
+        and workspace.__REMOTES:FindFirstChild("Game")
+        and workspace.__REMOTES.Game:FindFirstChild("Coins")
+        and workspace.__THINGS:FindFirstChild("Coins")
+
+    local function minXPForLevel(lvl)
+        if lvl <= 1 then return 0 end
+        local sum = 0
+        for i = 1, lvl - 1 do
+            sum = sum + (2 + 4 * i)
+        end
+        return sum
+    end
+
+    local function getStats()
+        return workspace.__REMOTES.Core["Get Stats"]:InvokeServer()
+    end
+
+    local function findCoin(name)
+        for _, coin in pairs(workspace.__THINGS.Coins:GetChildren()) do
+            local cn = coin:FindFirstChild('CoinName')
+            if cn and cn.Value == name then
+                return coin
+            end
+        end
+    end
+
+    local stats = getStats()
+    if not stats or not stats.Save or not stats.Save.Pets then return end
+
+    local target
+    if TARGET_PET_ID then
+        for _, pet in pairs(stats.Save.Pets) do
+            if pet.id == TARGET_PET_ID then target = pet; break end
+        end
+    else
+        local candidates = {}
+        for _, pet in pairs(stats.Save.Pets) do
+            if pet.e and (pet.l or 1) > 1 then
+                table.insert(candidates, pet)
+            end
+        end
+        table.sort(candidates, function(a, b) return (a.l or 0) > (b.l or 0) end)
+        target = candidates[1]
+    end
+
+    if not target then return end
+
+    local curLevel    = target.l or 1
+    local curXP       = target.xp or 0
+    local targetLevel = math.max(1, curLevel - LEVELS_TO_REMOVE)
+
+    if targetLevel >= curLevel then return end
+
+    local targetXP = minXPForLevel(targetLevel)
+    local delta    = targetXP - curXP
+
+    repeat task.wait(0.5) until findCoin(COIN_NAME)
+
+    local coin = findCoin(COIN_NAME)
+    if not coin then return end
+
+    local coinName = coin.Name
+    local coinRef  = coin
+
+    local mainAmount = (delta * 10) / MULTI
+    workspace.__REMOTES.Game.Coins:FireServer("Mine", coinName, mainAmount, target.id)
+
+    local helpers = {}
+    for _, v in pairs(stats.Save.Pets) do
+        if (v.l or 0) > MIN_HELP_LEVEL and v.id ~= target.id then
+            table.insert(helpers, v)
+        end
+    end
+
+    repeat
+        task.wait(0.1)
+        for _, v in pairs(helpers) do
+            task.spawn(function()
+                pcall(function()
+                    workspace.__REMOTES.Game.Coins:FireServer('Mine', coinName, v.l, v.id)
+                end)
+            end)
+        end
+    until (not coinRef)
+        or (not coinRef.Parent)
+        or (coinRef.Parent ~= workspace.__THINGS.Coins)
+        or (not workspace.__THINGS.Coins:FindFirstChild(coinName))
+
+    task.wait(REJOIN_DELAY)
+
+    local ts = game:GetService("TeleportService")
+    local ok = pcall(function()
+        ts:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
+    end)
+    if not ok then
+        ts:Teleport(game.PlaceId, LocalPlayer)
+    end
+end)
