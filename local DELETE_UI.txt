@@ -6,8 +6,8 @@ local LOOP_WAIT = 0.06
 
 local mineCoins1 = {"Christmas3 Small Cane", "Christmas3 Cane", "Christmas2 Chest"}
 local mineCoins3 = {}
-local mineCoins4 = {"8 Chest", "9 Coin Stack", "8 Small Chest", "9 Small Chest", "10 Coin Stack", "10 Small Chest", "Christmas1 Coin Stack", "Christmas1 Small Chest", "Christmas2 Small Coin", "Christmas2 Coin", "8 Good Chest", "9 Chest", "10 Chest", "Christmas1 Chest", "Christmas2 Coin Stack", "Christmas2 Small Chest"}
-local mineCoins5 = {"9 Small Coin", "9 Coin", "10 Small Coin", "10 Coin", "Christmas1 Small Coin", "Christmas1 Coin"}
+local mineCoins4 = {"8 Chest", "9 Coin Stack", "8 Small Chest", "9 Small Chest", "10 Coin Stack", "10 Small Chest", "Christmas1 Coin Stack", "Christmas1 Small Chest", "Christmas2 Small Coin", "Christmas2 Coin", "8 Good Chest", "9 Chest", "10 Coin", "10 Chest", "Christmas1 Coin", "Christmas1 Chest", "Christmas2 Coin Stack", "Christmas2 Small Chest"}
+local mineCoins5 = {"9 Small Coin", "9 Coin", "10 Small Coin", "Christmas1 Small Coin"}
 
 local Players = game:GetService("Players")
 local LocalPlayer = Players.LocalPlayer
