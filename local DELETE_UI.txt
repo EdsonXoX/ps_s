@@ -1,0 +1,589 @@
+local DELETE_UI_UPDATER = false
+local AUTO_REJOIN = false
+local REJOIN_INTERVAL = 1800
+local COOLDOWN = 0.1
+local LOOP_WAIT = 0.06
+
+local mineCoins1 = {"Christmas3 Small Cane", "Christmas3 Cane", "Christmas2 Chest"}
+local mineCoins3 = {"8 Good Chest", "9 Chest", "10 Chest", "Christmas1 Chest", "Christmas2 Coin Stack", "Christmas2 Small Chest"}
+local mineCoins4 = {"8 Chest", "9 Coin Stack", "8 Small Chest", "9 Small Chest", "10 Coin Stack", "10 Small Chest", "Christmas1 Coin Stack", "Christmas1 Small Chest", "Christmas2 Small Coin", "Christmas2 Coin"}
+local mineCoins5 = {"9 Small Coin", "9 Coin", "10 Small Coin", "10 Coin", "Christmas1 Small Coin", "Christmas1 Coin"}
+
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local VirtualUser = game:GetService("VirtualUser")
+
+local success, dirModule = pcall(function()
+	return require(game.ReplicatedStorage['1 | Directory'])
+end)
+local PetDir = success and dirModule.Pets or {}
+
+local group1_Selection = {}
+local group2_Selection = {}
+local group3_Selection = {}
+local group4_Selection = {}
+local group5_Selection = {}
+local currentGroup = 1
+local FARMING = false
+
+local activeGroup1, activeGroup2, activeGroup3, activeGroup4, activeGroup5 = {}, {}, {}, {}, {}
+local g1_PetCoins = {}
+local g2_ReservedName = nil
+local g3_PetCoins = {}
+local g4_PetCoins = {}
+local g5_PetCoins = {}
+
+if DELETE_UI_UPDATER then
+	pcall(function()
+		LocalPlayer.PlayerGui.Events:ClearAllChildren()
+	end)
+end
+
+LocalPlayer.Idled:Connect(function()
+	VirtualUser:CaptureController()
+	VirtualUser:ClickButton2(Vector2.new())
+end)
+
+local function getTotalLevel(petData, hatsData)
+	local lvl = petData.l
+	if petData.h then
+		for _, hat in pairs(hatsData) do
+			if hat.id == petData.h then
+				lvl = lvl + hat.l
+				break
+			end
+		end
+	end
+	return lvl
+end
+
+local function buildActiveGroups()
+	activeGroup1, activeGroup2, activeGroup3, activeGroup4, activeGroup5 = {}, {}, {}, {}, {}
+	g1_PetCoins = {}
+	g2_ReservedName = nil
+	g3_PetCoins, g4_PetCoins, g5_PetCoins = {}, {}, {}
+	
+	local Stats = workspace.__REMOTES.Core["Get Stats"]:InvokeServer()
+	
+	for _, pet in pairs(Stats.Save.Pets) do
+		local totalLvl = getTotalLevel(pet, Stats.Save.Hats)
+		
+		if group1_Selection[pet.id] then
+			table.insert(activeGroup1, { id = pet.id, lvl = totalLvl })
+		elseif group2_Selection[pet.id] then
+			table.insert(activeGroup2, { id = pet.id, lvl = totalLvl })
+		elseif group3_Selection[pet.id] then
+			table.insert(activeGroup3, { id = pet.id, lvl = totalLvl })
+		elseif group4_Selection[pet.id] then
+			table.insert(activeGroup4, { id = pet.id, lvl = totalLvl })
+		elseif group5_Selection[pet.id] then
+			table.insert(activeGroup5, { id = pet.id, lvl = totalLvl })
+		end
+	end
+end
+
+local function startFarming()
+	if FARMING then return end
+	FARMING = true
+	
+	buildActiveGroups()
+
+	-- GRUPO 1: SPLIT (>40M)
+	if #activeGroup1 > 0 then
+		task.spawn(function()
+			local lastCooldown = os.clock()
+			while FARMING do
+				local now = os.clock()
+				if now > lastCooldown + COOLDOWN then
+					local needsCoin = false
+					for _, pet in pairs(activeGroup1) do
+						local assigned = g1_PetCoins[pet.id]
+						if not assigned or not assigned.Parent or assigned.Parent ~= workspace.__THINGS.Coins then
+							needsCoin = true
+							g1_PetCoins[pet.id] = nil
+						end
+					end
+					if needsCoin then
+						local availableCoins = {}
+						for _, v in pairs(workspace.__THINGS.Coins:GetChildren()) do
+							local cn = v:FindFirstChild('CoinName')
+							if cn and table.find(mineCoins1, cn.Value) then
+								table.insert(availableCoins, v)
+							end
+						end
+						local coinsInUse = {}
+						for _, pet in pairs(activeGroup1) do
+							local assigned = g1_PetCoins[pet.id]
+							if assigned then coinsInUse[assigned.Name] = true end
+						end
+						for _, pet in pairs(activeGroup1) do
+							if not g1_PetCoins[pet.id] then
+								local newCoin = nil
+								for _, coin in pairs(availableCoins) do
+									if not coinsInUse[coin.Name] then newCoin = coin break end
+								end
+								if not newCoin and #availableCoins > 0 then newCoin = availableCoins[1] end
+								if newCoin then
+									g1_PetCoins[pet.id] = newCoin
+									coinsInUse[newCoin.Name] = true
+								end
+							end
+						end
+					end
+					for _, pet in pairs(activeGroup1) do
+						local assignedCoin = g1_PetCoins[pet.id]
+						if assignedCoin and assignedCoin.Parent == workspace.__THINGS.Coins then
+							workspace.__REMOTES.Game.Coins:FireServer("Mine", assignedCoin.Name, pet.lvl * 2 - 1, pet.id)
+						end
+					end
+					lastCooldown = now
+				end
+				task.wait(LOOP_WAIT)
+			end
+		end)
+	end
+
+	-- GRUPO 2: SAME (<40M)
+	if #activeGroup2 > 0 then
+		task.spawn(function()
+			local lastCooldown = os.clock()
+			local g2_Coin = nil
+			while FARMING do
+				local now = os.clock()
+				if g2_Coin and (not g2_Coin.Parent or g2_Coin.Parent ~= workspace.__THINGS.Coins) then
+					g2_Coin = nil
+					g2_ReservedName = nil
+				end
+				if not g2_Coin then
+					for _, v in pairs(workspace.__THINGS.Coins:GetChildren()) do
+						local cn = v:FindFirstChild('CoinName')
+						if cn and table.find(mineCoins1, cn.Value) then
+							g2_Coin = v
+							g2_ReservedName = v.Name
+							break
+						end
+					end
+				end
+				if now > lastCooldown + COOLDOWN + 0.015 then
+					if g2_Coin then
+						for _, pet in pairs(activeGroup2) do
+							workspace.__REMOTES.Game.Coins:FireServer("Mine", g2_Coin.Name, pet.lvl * 2 - 1, pet.id)
+						end
+					end
+					lastCooldown = now
+				end
+				task.wait(LOOP_WAIT)
+			end
+		end)
+	end
+
+	-- GRUPO 3: SPLIT (<3M)
+	if #activeGroup3 > 0 then
+		task.spawn(function()
+			local g3_Cooldown = COOLDOWN + 0.03
+			local lastCooldown = os.clock()
+			while FARMING do
+				local now = os.clock()
+				if now > lastCooldown + g3_Cooldown then
+					local needsCoin = false
+					for _, pet in pairs(activeGroup3) do
+						local assigned = g3_PetCoins[pet.id]
+						if not assigned or not assigned.Parent or assigned.Parent ~= workspace.__THINGS.Coins then
+							needsCoin = true
+							g3_PetCoins[pet.id] = nil
+						end
+					end
+					if needsCoin then
+						local availableCoins = {}
+						for _, v in pairs(workspace.__THINGS.Coins:GetChildren()) do
+							local cn = v:FindFirstChild('CoinName')
+							if cn and table.find(mineCoins3, cn.Value) then
+								table.insert(availableCoins, v)
+							end
+						end
+						local coinsInUse = {}
+						for _, pet in pairs(activeGroup3) do
+							local assigned = g3_PetCoins[pet.id]
+							if assigned then coinsInUse[assigned.Name] = true end
+						end
+						for _, pet in pairs(activeGroup3) do
+							if not g3_PetCoins[pet.id] then
+								local newCoin = nil
+								for _, coin in pairs(availableCoins) do
+									if not coinsInUse[coin.Name] then newCoin = coin break end
+								end
+								if not newCoin and #availableCoins > 0 then newCoin = availableCoins[1] end
+								if newCoin then
+									g3_PetCoins[pet.id] = newCoin
+									coinsInUse[newCoin.Name] = true
+								end
+							end
+						end
+					end
+					for _, pet in pairs(activeGroup3) do
+						local assignedCoin = g3_PetCoins[pet.id]
+						if assignedCoin and assignedCoin.Parent == workspace.__THINGS.Coins then
+							workspace.__REMOTES.Game.Coins:FireServer("Mine", assignedCoin.Name, pet.lvl * 2 - 1, pet.id)
+						end
+					end
+					lastCooldown = now
+				end
+				task.wait(LOOP_WAIT)
+			end
+		end)
+	end
+
+	-- GRUPO 4: SPLIT (<1M)
+	if #activeGroup4 > 0 then
+		task.spawn(function()
+			local g4_Cooldown = COOLDOWN + 0.045
+			local lastCooldown = os.clock()
+			while FARMING do
+				local now = os.clock()
+				if now > lastCooldown + g4_Cooldown then
+					local needsCoin = false
+					for _, pet in pairs(activeGroup4) do
+						local assigned = g4_PetCoins[pet.id]
+						if not assigned or not assigned.Parent or assigned.Parent ~= workspace.__THINGS.Coins then
+							needsCoin = true
+							g4_PetCoins[pet.id] = nil
+						end
+					end
+					if needsCoin then
+						local availableCoins = {}
+						for _, v in pairs(workspace.__THINGS.Coins:GetChildren()) do
+							local cn = v:FindFirstChild('CoinName')
+							if cn and table.find(mineCoins4, cn.Value) then
+								table.insert(availableCoins, v)
+							end
+						end
+						local coinsInUse = {}
+						for _, pet in pairs(activeGroup4) do
+							local assigned = g4_PetCoins[pet.id]
+							if assigned then coinsInUse[assigned.Name] = true end
+						end
+						for _, pet in pairs(activeGroup4) do
+							if not g4_PetCoins[pet.id] then
+								local newCoin = nil
+								for _, coin in pairs(availableCoins) do
+									if not coinsInUse[coin.Name] then newCoin = coin break end
+								end
+								if not newCoin and #availableCoins > 0 then newCoin = availableCoins[1] end
+								if newCoin then
+									g4_PetCoins[pet.id] = newCoin
+									coinsInUse[newCoin.Name] = true
+								end
+							end
+						end
+					end
+					for _, pet in pairs(activeGroup4) do
+						local assignedCoin = g4_PetCoins[pet.id]
+						if assignedCoin and assignedCoin.Parent == workspace.__THINGS.Coins then
+							workspace.__REMOTES.Game.Coins:FireServer("Mine", assignedCoin.Name, pet.lvl * 2 - 1, pet.id)
+						end
+					end
+					lastCooldown = now
+				end
+				task.wait(LOOP_WAIT)
+			end
+		end)
+	end
+
+	-- GRUPO 5: SPLIT (<200k)
+	if #activeGroup5 > 0 then
+		task.spawn(function()
+			local g5_Cooldown = COOLDOWN + 0.06
+			local lastCooldown = os.clock()
+			while FARMING do
+				local now = os.clock()
+				if now > lastCooldown + g5_Cooldown then
+					local needsCoin = false
+					for _, pet in pairs(activeGroup5) do
+						local assigned = g5_PetCoins[pet.id]
+						if not assigned or not assigned.Parent or assigned.Parent ~= workspace.__THINGS.Coins then
+							needsCoin = true
+							g5_PetCoins[pet.id] = nil
+						end
+					end
+					if needsCoin then
+						local availableCoins = {}
+						for _, v in pairs(workspace.__THINGS.Coins:GetChildren()) do
+							local cn = v:FindFirstChild('CoinName')
+							if cn and table.find(mineCoins5, cn.Value) then
+								table.insert(availableCoins, v)
+							end
+						end
+						local coinsInUse = {}
+						for _, pet in pairs(activeGroup5) do
+							local assigned = g5_PetCoins[pet.id]
+							if assigned then coinsInUse[assigned.Name] = true end
+						end
+						for _, pet in pairs(activeGroup5) do
+							if not g5_PetCoins[pet.id] then
+								local newCoin = nil
+								for _, coin in pairs(availableCoins) do
+									if not coinsInUse[coin.Name] then newCoin = coin break end
+								end
+								if not newCoin and #availableCoins > 0 then newCoin = availableCoins[1] end
+								if newCoin then
+									g5_PetCoins[pet.id] = newCoin
+									coinsInUse[newCoin.Name] = true
+								end
+							end
+						end
+					end
+					for _, pet in pairs(activeGroup5) do
+						local assignedCoin = g5_PetCoins[pet.id]
+						if assignedCoin and assignedCoin.Parent == workspace.__THINGS.Coins then
+							workspace.__REMOTES.Game.Coins:FireServer("Mine", assignedCoin.Name, pet.lvl * 2 - 1, pet.id)
+						end
+					end
+					lastCooldown = now
+				end
+				task.wait(LOOP_WAIT)
+			end
+		end)
+	end
+end
+
+local function stopFarming()
+	FARMING = false
+end
+
+if AUTO_REJOIN then
+	local ts = game:GetService("TeleportService")
+	task.spawn(function()
+		while true do
+			task.wait(REJOIN_INTERVAL)
+			if FARMING and LocalPlayer and LocalPlayer.Parent then
+				if #Players:GetPlayers() <= 1 then
+					LocalPlayer:Kick("\nRejoining...")
+					task.wait(1)
+					ts:Teleport(game.PlaceId, LocalPlayer)
+				else
+					pcall(function() ts:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer) end)
+				end
+			end
+		end
+	end)
+end
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "AutoFarmSelector"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.DisplayOrder = 9999
+ScreenGui.Parent = game.CoreGui
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Size = UDim2.new(0, 300, 0, 335)
+MainFrame.Position = UDim2.new(0.5, -150, 0.5, -167)
+MainFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 8)
+Instance.new("UIStroke", MainFrame).Color = Color3.fromRGB(100, 100, 100)
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 35)
+Title.BackgroundTransparency = 1
+Title.Text = "Auto Farm Selector"
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 18
+Title.Parent = MainFrame
+
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Size = UDim2.new(0, 130, 0, 30)
+ToggleBtn.Position = UDim2.new(0.5, -65, 0, 35)
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(40, 167, 69)
+ToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleBtn.Font = Enum.Font.GothamBold
+ToggleBtn.TextSize = 15
+ToggleBtn.Text = "▶ Start Farming"
+ToggleBtn.Parent = MainFrame
+Instance.new("UICorner", ToggleBtn).CornerRadius = UDim.new(0, 6)
+
+local Group1Btn = Instance.new("TextButton")
+Group1Btn.Size = UDim2.new(0, 80, 0, 25)
+Group1Btn.Position = UDim2.new(0, 15, 0, 75)
+Group1Btn.BackgroundColor3 = Color3.fromRGB(0, 123, 255)
+Group1Btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+Group1Btn.Font = Enum.Font.GothamBold
+Group1Btn.TextSize = 12
+Group1Btn.Text = "G1 (Split)"
+Group1Btn.Parent = MainFrame
+Instance.new("UICorner", Group1Btn).CornerRadius = UDim.new(0, 4)
+
+local Group2Btn = Instance.new("TextButton")
+Group2Btn.Size = UDim2.new(0, 80, 0, 25)
+Group2Btn.Position = UDim2.new(0, 110, 0, 75)
+Group2Btn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+Group2Btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+Group2Btn.Font = Enum.Font.GothamBold
+Group2Btn.TextSize = 12
+Group2Btn.Text = "G2 (Same)"
+Group2Btn.Parent = MainFrame
+Instance.new("UICorner", Group2Btn).CornerRadius = UDim.new(0, 4)
+
+local Group3Btn = Instance.new("TextButton")
+Group3Btn.Size = UDim2.new(0, 80, 0, 25)
+Group3Btn.Position = UDim2.new(0, 205, 0, 75)
+Group3Btn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+Group3Btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+Group3Btn.Font = Enum.Font.GothamBold
+Group3Btn.TextSize = 12
+Group3Btn.Text = "G3 (<3M)"
+Group3Btn.Parent = MainFrame
+Instance.new("UICorner", Group3Btn).CornerRadius = UDim.new(0, 4)
+
+local Group4Btn = Instance.new("TextButton")
+Group4Btn.Size = UDim2.new(0, 80, 0, 25)
+Group4Btn.Position = UDim2.new(0, 60, 0, 105)
+Group4Btn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+Group4Btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+Group4Btn.Font = Enum.Font.GothamBold
+Group4Btn.TextSize = 12
+Group4Btn.Text = "G4 (<1M)"
+Group4Btn.Parent = MainFrame
+Instance.new("UICorner", Group4Btn).CornerRadius = UDim.new(0, 4)
+
+local Group5Btn = Instance.new("TextButton")
+Group5Btn.Size = UDim2.new(0, 80, 0, 25)
+Group5Btn.Position = UDim2.new(0, 160, 0, 105)
+Group5Btn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+Group5Btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+Group5Btn.Font = Enum.Font.GothamBold
+Group5Btn.TextSize = 12
+Group5Btn.Text = "G5 (<200k)"
+Group5Btn.Parent = MainFrame
+Instance.new("UICorner", Group5Btn).CornerRadius = UDim.new(0, 4)
+
+local ScrollingFrame = Instance.new("ScrollingFrame")
+ScrollingFrame.Size = UDim2.new(1, -30, 0, 140)
+ScrollingFrame.Position = UDim2.new(0, 15, 0, 145)
+ScrollingFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+ScrollingFrame.BorderSizePixel = 0
+ScrollingFrame.ScrollBarThickness = 6
+ScrollingFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+ScrollingFrame.Parent = MainFrame
+Instance.new("UICorner", ScrollingFrame).CornerRadius = UDim.new(0, 4)
+
+local UIListLayout = Instance.new("UIListLayout", ScrollingFrame)
+UIListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+UIListLayout.Padding = UDim.new(0, 4)
+
+local RefreshBtn = Instance.new("TextButton")
+RefreshBtn.Size = UDim2.new(0, 100, 0, 25)
+RefreshBtn.Position = UDim2.new(0.5, -50, 1, -35)
+RefreshBtn.BackgroundColor3 = Color3.fromRGB(80, 80, 80)
+RefreshBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+RefreshBtn.Font = Enum.Font.GothamBold
+RefreshBtn.TextSize = 13
+RefreshBtn.Text = "Refresh"
+RefreshBtn.Parent = MainFrame
+Instance.new("UICorner", RefreshBtn).CornerRadius = UDim.new(0, 4)
+
+local function LoadPets()
+	for _, v in pairs(ScrollingFrame:GetChildren()) do
+		if v:IsA("TextButton") then v:Destroy() end
+	end
+	
+	local Stats = workspace.__REMOTES.Core["Get Stats"]:InvokeServer()
+	local Pets = Stats.Save.Pets
+	table.sort(Pets, function(a, b) return tonumber(a.xp) > tonumber(b.xp) end)
+	
+	local function formatNumber(number)
+		if not number then return 'nil' end
+		local formatted = tostring(number)
+		while true do
+			formatted, k = string.gsub(formatted, "^(-?%d+)(%d%d%d)", '%1,%2')
+			if k == 0 then break end
+		end
+		return formatted
+	end
+
+	for _, v in pairs(Pets) do
+		local b = Instance.new('TextButton', ScrollingFrame)
+		local prefix = v.dm and v.r and 'Glitched' or v.dm and 'Dark Matter' or v.r and 'Rainbow' or v.g and 'Gold' or 'Regular'
+		
+		local petData = PetDir[tostring(v.n)]
+		local petName = petData and petData.DisplayName or tostring(v.n)
+		
+		b.Text = ' ' .. formatNumber(v.l) .. ' | ' .. prefix .. ' ' .. petName
+		b.Font = Enum.Font.GothamBold
+		b.TextSize = 12
+		b.TextXAlignment = Enum.TextXAlignment.Left
+		b.TextColor3 = Color3.fromRGB(218, 218, 218)
+		b.Name = v.id
+		b.Size = UDim2.new(1, -10, 0, 30)
+		b.AutoButtonColor = false
+		Instance.new("UICorner", b).CornerRadius = UDim.new(0, 4)
+
+		local function updateButtonColor()
+			if group1_Selection[v.id] then
+				b.BackgroundColor3 = Color3.fromRGB(0, 123, 255) -- Azul (G1)
+			elseif group2_Selection[v.id] then
+				b.BackgroundColor3 = Color3.fromRGB(255, 140, 0) -- Naranja (G2)
+			elseif group3_Selection[v.id] then
+				b.BackgroundColor3 = Color3.fromRGB(160, 32, 240) -- Morado (G3)
+			elseif group4_Selection[v.id] then
+				b.BackgroundColor3 = Color3.fromRGB(40, 167, 69) -- Verde (G4)
+			elseif group5_Selection[v.id] then
+				b.BackgroundColor3 = Color3.fromRGB(255, 20, 147) -- Rosa (G5)
+			else
+				b.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+			end
+		end
+
+		updateButtonColor()
+
+		b.MouseButton1Click:Connect(function()
+			if currentGroup == 1 then
+				if group1_Selection[v.id] then group1_Selection[v.id] = nil else group1_Selection[v.id] = true group2_Selection[v.id] = nil group3_Selection[v.id] = nil group4_Selection[v.id] = nil group5_Selection[v.id] = nil end
+			elseif currentGroup == 2 then
+				if group2_Selection[v.id] then group2_Selection[v.id] = nil else group2_Selection[v.id] = true group1_Selection[v.id] = nil group3_Selection[v.id] = nil group4_Selection[v.id] = nil group5_Selection[v.id] = nil end
+			elseif currentGroup == 3 then
+				if group3_Selection[v.id] then group3_Selection[v.id] = nil else group3_Selection[v.id] = true group1_Selection[v.id] = nil group2_Selection[v.id] = nil group4_Selection[v.id] = nil group5_Selection[v.id] = nil end
+			elseif currentGroup == 4 then
+				if group4_Selection[v.id] then group4_Selection[v.id] = nil else group4_Selection[v.id] = true group1_Selection[v.id] = nil group2_Selection[v.id] = nil group3_Selection[v.id] = nil group5_Selection[v.id] = nil end
+			elseif currentGroup == 5 then
+				if group5_Selection[v.id] then group5_Selection[v.id] = nil else group5_Selection[v.id] = true group1_Selection[v.id] = nil group2_Selection[v.id] = nil group3_Selection[v.id] = nil group4_Selection[v.id] = nil end
+			end
+			updateButtonColor()
+		end)
+	end
+	
+	ScrollingFrame.CanvasSize = UDim2.new(0, 0, 0, UIListLayout.AbsoluteContentSize.Y + 10)
+end
+
+RefreshBtn.MouseButton1Click:Connect(LoadPets)
+
+local function resetButtons()
+	Group1Btn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+	Group2Btn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+	Group3Btn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+	Group4Btn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+	Group5Btn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+end
+
+Group1Btn.MouseButton1Click:Connect(function() currentGroup = 1 resetButtons() Group1Btn.BackgroundColor3 = Color3.fromRGB(0, 123, 255) end)
+Group2Btn.MouseButton1Click:Connect(function() currentGroup = 2 resetButtons() Group2Btn.BackgroundColor3 = Color3.fromRGB(255, 140, 0) end)
+Group3Btn.MouseButton1Click:Connect(function() currentGroup = 3 resetButtons() Group3Btn.BackgroundColor3 = Color3.fromRGB(160, 32, 240) end)
+Group4Btn.MouseButton1Click:Connect(function() currentGroup = 4 resetButtons() Group4Btn.BackgroundColor3 = Color3.fromRGB(40, 167, 69) end)
+Group5Btn.MouseButton1Click:Connect(function() currentGroup = 5 resetButtons() Group5Btn.BackgroundColor3 = Color3.fromRGB(255, 20, 147) end)
+
+ToggleBtn.MouseButton1Click:Connect(function()
+	if FARMING then
+		stopFarming()
+		ToggleBtn.Text = "▶ Start Farming"
+		ToggleBtn.BackgroundColor3 = Color3.fromRGB(40, 169, 69)
+	else
+		startFarming()
+		ToggleBtn.Text = "⏹ Stop Farming"
+		ToggleBtn.BackgroundColor3 = Color3.fromRGB(220, 53, 69)
+	end
+end)
+
+LoadPets()
